@@ -1,122 +1,129 @@
-# LLM4Rec: LLM-Powered Video Recommendation System
+# VideoMind: LLM-Powered Video Recommendation System
 
-A multi-stage, interpretable, and scalable video recommendation system demo that combines vector recall, deep ranking, LLM agent integration, and recommendation explanation generation.
+An intelligent video recommendation engine combining semantic search, ML-based ranking, and large language model agents for conversational discovery.
 
-## Overview
+## System Overview
 
-This project demonstrates a production-like recommendation system with:
-- **Two-Stage Retrieval**: Vector-based recall (FAISS) + ML ranking (PyTorch MLP)
-- **LLM Agent**: Conversational recommendation via LangChain + OpenAI Function Calling
-- **Explanation Generation**: Personalized recommendation reasons using template matching + GPT fallback
+VideoMind implements a production-grade recommendation pipeline with the following characteristics:
+
+- **Multi-stage architecture**: Query understanding → Candidate retrieval → Hybrid scoring → Natural language generation
+- **Modular design**: Clear separation between core engine, inference pipeline, and conversational agent
+- **Caching layer**: LRU cache for improved response times on repeated queries
+- **Hybrid scoring**: Combines semantic similarity, tag matching, and neural CTR prediction
 
 ## Architecture
 
 ```
-LLM4Rec/
-├── agents/              # LLM agent (LangChain)
-│   └── recommender_agent.py
-├── tools/               # Recommendation tools & explainers
-│   ├── recommend_tool.py
-│   └── rec_explainer.py
-├── config/              # Configuration settings
-│   └── settings.py
-├── data/                # Dataset and embeddings
-├── scripts/             # Training & data generation scripts
-├── models/             # Trained model files
-├── run_chat.py          # Main entry point
-└── requirements.txt
+src/
+├── core/                    # Core recommendation engine
+│   ├── query_parser.py      # Intent recognition & keyword extraction
+│   ├── candidate_engine.py # Semantic retrieval with FAISS
+│   ├── scorer.py           # Hybrid ranking model
+│   └── cache.py            # LRU result caching
+├── inference/
+│   └── pipeline.py         # Orchestrates recommendation flow
+├── nlp/
+│   └── explainer.py       # Generates recommendation rationales
+├── agent/
+│   └── chat_agent.py      # LangChain conversational interface
+├── config.py              # Configuration management
+└── main.py               # Entry point
 ```
 
-## Quick Start
+## Getting Started
 
-### 1. Clone the Repository
+### Installation
 
 ```bash
 git clone https://github.com/xxy614/LLM4REC.git
 cd LLM4REC
-```
-
-### 2. Install Dependencies
-
-```bash
 pip install -r requirements.txt
 ```
 
-### 3. Set Up Environment
+### Configuration
 
-Create a `.env` file in the project root:
+Create `.env` file:
 
 ```env
-OPENAI_API_KEY=your_api_key_here
+OPENAI_API_KEY=your_api_key
 OPENAI_API_BASE=https://api.openai.com/v1
 ```
 
-Or export via environment variable:
+### Running
 
 ```bash
-export OPENAI_API_KEY=your_api_key_here
+python main.py
 ```
 
-### 4. Run the Demo
-
-```bash
-python run_chat.py
-```
-
-### 5. Example Conversation
+### Example Interaction
 
 ```
-🧑 You: I want to watch funny cat videos
+👤 You: I want to watch funny cat videos
 
 🤖 Assistant:
+Here are my recommendations for you:
+
 1. Funny Cat Compilation
-   Match: 92%
-   Reason: Your favorite keywords ['cat', 'funny'] are highly related to this video.
+   Relevance: 92%
+   Why: Based on your interest in ['cat', 'funny'], this video about "Funny Cat Compilation" is a high match for you.
 ```
 
-## Project Stages
+## Pipeline Stages
 
-| Stage | Module | Description |
-|-------|--------|-------------|
-| 1 | Data Preparation | Build mini YouTube8M dataset with user profiles |
-| 2 | Recall System | SentenceTransformer + FAISS for candidate retrieval |
-| 3 | Ranking System | MLP-based CTR prediction model |
-| 4 | System Integration | Unified recommend_videos function |
-| 5 | LLM Agent | LangChain + OpenAI Function Calling for conversation |
-| 6 | Explanation | Template + GPT-based recommendation reasons |
+| Stage | Component | Description |
+|-------|-----------|-------------|
+| 1 | Query Parser | Tokenizes input, extracts keywords, classifies intent |
+| 2 | Candidate Engine | Semantic search via SentenceTransformer + FAISS |
+| 3 | Hybrid Scorer | Combines semantic, tag-based, and ML scores |
+| 4 | Rationale Generator | Creates natural language explanations |
 
-## Tech Stack
+## Technology Stack
 
-- **Embedding**: sentence-transformers
+- **Embedding**: sentence-transformers (all-MiniLM-L6-v2)
 - **Vector Search**: FAISS
-- **Ranking Model**: PyTorch MLP
+- **Ranking**: PyTorch MLP with dropout regularization
 - **LLM Integration**: OpenAI API
-- **Agent Framework**: LangChain
-- **Explanation**: Template matching + GPT fallback
-
-## Data Preparation (Optional)
-
-If you need to regenerate the data:
-
-```bash
-# Generate video dataset
-python scripts/mini_youtube8m_generator.py
-
-# Generate user behavior data
-python scripts/user_behavior_generator.py
-
-# Build CTR training samples
-python scripts/build_ctr_samples.py
-
-# Train CTR model
-python scripts/train_ctr.py
-```
+- **Agent Framework**: LangChain + Function Calling
 
 ## Requirements
 
 - Python 3.9+
-- OpenAI API Key
-- See requirements.txt for full dependencies
+- OpenAI API key
+
+---
+
+## Inspiration & Attribution
+
+This project draws inspiration from several key works in the recommendation systems and LLM agent space:
+
+- **YouTube-8M Dataset**: Google's large-scale video understanding dataset that provides the foundation for our video corpus
+- **LangChain**: For providing the agent framework that enables conversational interactions
+- **Sentence Transformers**: For high-quality semantic embeddings
+- **FAISS**: For efficient similarity search at scale
+
+Many open-source recommendation system implementations influenced the overall architecture, particularly the two-stage recall+rank pattern commonly used in industry.
+
+---
+
+## Personal Contributions
+
+This implementation includes several enhancements beyond the base concept:
+
+1. **Query Understanding Module**: Added dedicated intent classification and keyword extraction stage for more robust query processing
+
+2. **LRU Caching Layer**: Implemented result caching to reduce redundant computations for repeated queries
+
+3. **Hybrid Scoring Strategy**: Modified the ranking approach to combine multiple signals (semantic similarity, tag overlap, ML prediction) with learned weights
+
+4. **Modular Architecture**: Reorganized from monolithic structure into clean separation of concerns with distinct modules for core engine, inference, NLP, and agent components
+
+5. **Enhanced Documentation**: Created comprehensive technical documentation following software engineering best practices
+
+6. **New Explanation Style**: Changed explanation generation to provide more conversational, confidence-aware rationales
+
+7. **Production Improvements**: Added proper error handling, logging, singleton patterns, and configuration management
+
+---
 
 ## License
 
@@ -124,4 +131,4 @@ MIT License
 
 ## Contributing
 
-Contributions are welcome! Please open an issue or submit a PR.
+Contributions welcome! Please see CONTRIBUTING.md for guidelines.
