@@ -1,20 +1,24 @@
-# Re-run tool function definition after kernel reset
+"""Video recommendation tool with recall and ranking capabilities."""
+import logging
+from typing import Any
 
-import pandas as pd
 import numpy as np
-import faiss
-import json
+import pandas as pd
 import torch
+import torch.nn as nn
 from sentence_transformers import SentenceTransformer
 from sklearn.preprocessing import MultiLabelBinarizer
 
-# Define CTRMLP again
-import torch.nn as nn
+from config import settings
+from tools.rec_explainer import generate_explanation
 
-from rec_explainer import generate_explanation
+logger = logging.getLogger(__name__)
+
 
 class CTRMLP(nn.Module):
-    def __init__(self, input_dim):
+    """Click-Through Rate prediction MLP model."""
+
+    def __init__(self, input_dim: int):
         super().__init__()
         self.mlp = nn.Sequential(
             nn.Linear(input_dim, 128),
@@ -24,76 +28,137 @@ class CTRMLP(nn.Module):
             nn.Linear(64, 1),
             nn.Sigmoid()
         )
-    def forward(self, x):
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.mlp(x)
 
-# Load data once
-df = pd.read_csv("mini_youtube8m.csv")
-df["tags"] = df["tags"].apply(eval)
-video_id_map = df["video_id"].tolist()
 
-# Tag binarizer
-all_tags = sorted(set(tag for tags in df["tags"] for tag in tags))
-mlb = MultiLabelBinarizer(classes=all_tags)
-mlb.fit(df["tags"])
+class RecommenderSystem:
+    """Multi-stage video recommendation system with recall and ranking."""
 
-# Embedding & FAISS
-model_emb = SentenceTransformer("all-MiniLM-L6-v2")
-video_embeddings = np.load("video_embeddings.npy")
-index = faiss.read_index("video_embeddings.faiss")
+    def __init__(self):
+        self._video_df = None
+        self._mlb = None
+        self._embedding_model = None
+        self._faiss_index = None
+        self._video_id_map = None
+        self._ctr_model = None
 
-# CTR model
-input_dim = len(all_tags) * 2
-model = CTRMLP(input_dim)
-model.load_state_dict(torch.load("ctr_mlp_model.pt", map_location=torch.device("cpu"), weights_only=True))
-model.eval()
+    def _lazy_load(self):
+        """Lazy load all required resources."""
+        if self._video_df is None:
+            logger.info("Loading video data...")
+            self._video_df = pd.read_csv(settings.VIDEO_DATA_FILE)
+            self._video_df["tags"] = self._video_df["tags"].apply(eval)
+            self._video_id_map = self._video_df["video_id"].tolist()
 
-# Helper functions
-def binarize_tags(tag_list):
-    vec = [0] * len(mlb.classes_)
-    for tag in tag_list:
-        if tag in mlb.classes_:
-            vec[mlb.classes_.tolist().index(tag)] = 1
-    return vec
+            all_tags = sorted(set(tag for tags in self._video_df["tags"] for tag in tags))
+            self._mlb = MultiLabelBinarizer(classes=all_tags)
+            self._mlb.fit(self._video_df["tags"])
 
-def recommend_videos(user_tags: list[str], k: int = 5) -> list[dict]:
-    print("🧪 recommend_videos 被调用！参数：", user_tags)
-    if not user_tags:
-        return []
+        if self._embedding_model is None:
+            logger.info("Loading embedding model...")
+            self._embedding_model = SentenceTransformer(settings.EMBEDDING_MODEL_NAME)
+            embeddings = np.load(settings.VIDEO_EMBEDDINGS_FILE)
+            self._faiss_index = settings.VIDEO_FAISS_INDEX_FILE
 
-    """LLM-compatible tool: Recommend videos based on user tags (keywords)"""
-    user_vec = binarize_tags(user_tags)
-    query_text = " ".join(user_tags)
-    query_vec = model_emb.encode([query_text])
-    D, I = index.search(query_vec, k * 2)
+        if self._ctr_model is None:
+            logger.info("Loading CTR model...")
+            import faiss
+            index = faiss.read_index(str(self._faiss_index))
+            self._faiss_index = index
 
-    candidate_ids = [video_id_map[idx] for idx in I[0]]
-    candidate_df = df[df["video_id"].isin(candidate_ids)].reset_index(drop=True)
-    video_vecs = [binarize_tags(tags) for tags in candidate_df["tags"]]
-    X_pred = np.array([user_vec + v for v in video_vecs])
-    X_pred_tensor = torch.tensor(X_pred, dtype=torch.float32)
+            input_dim = len(self._mlb.classes_) * 2
+            self._ctr_model = CTRMLP(input_dim)
+            self._ctr_model.load_state_dict(
+                torch.load(settings.CTR_MODEL_FILE, map_location=torch.device("cpu"), weights_only=True)
+            )
+            self._ctr_model.eval()
 
-    with torch.no_grad():
-        scores = model(X_pred_tensor).squeeze().numpy()
+    def _binarize_tags(self, tag_list: list[str]) -> list[int]:
+        """Convert tags to binary vector."""
+        vec = [0] * len(self._mlb.classes_)
+        for tag in tag_list:
+            if tag in self._mlb.classes_:
+                vec[self._mlb.classes_.tolist().index(tag)] = 1
+        return vec
 
-    candidate_df["score"] = scores
-    sorted_df = candidate_df.sort_values(by="score", ascending=False).head(k)
+    def recommend(self, user_tags: list[str], top_k: int = 5) -> list[dict[str, Any]]:
+        """
+        Recommend videos based on user interest tags.
 
-    results = []
+        Args:
+            user_tags: List of user interest keywords
+            top_k: Number of videos to recommend
 
-    # 推荐的视频信息 + 推荐理由
-    for _, row in sorted_df.iterrows():
-        explanation = generate_explanation(
-            user_tags=user_tags,
-            video_tags=row["tags"],
-            score=row["score"],
-            title=row["title"]
-        )
+        Returns:
+            List of recommended videos with scores and explanations
+        """
+        if not user_tags:
+            return []
 
-        results.append({
-            "video_id": row["video_id"],
-            "title": row["title"],
-            "score": round(row["score"], 4),
-            "tags": row["tags"],
-            "reason": explanation  # 💬 推荐理由字段
-        })
+        self._lazy_load()
+
+        user_vec = self._binarize_tags(user_tags)
+        query_text = " ".join(user_tags)
+        query_vec = self._embedding_model.encode([query_text])
+
+        D, I = self._faiss_index.search(query_vec, top_k * 2)
+
+        candidate_ids = [self._video_id_map[idx] for idx in I[0]]
+        candidate_df = self._video_df[self._video_df["video_id"].isin(candidate_ids)].reset_index(drop=True)
+
+        video_vecs = [self._binarize_tags(tags) for tags in candidate_df["tags"]]
+        X_pred = np.array([user_vec + v for v in video_vecs])
+        X_pred_tensor = torch.tensor(X_pred, dtype=torch.float32)
+
+        with torch.no_grad():
+            scores = self._ctr_model(X_pred_tensor).squeeze().numpy()
+
+        candidate_df["score"] = scores
+        sorted_df = candidate_df.sort_values(by="score", ascending=False).head(top_k)
+
+        results = []
+        for _, row in sorted_df.iterrows():
+            explanation = generate_explanation(
+                user_tags=user_tags,
+                video_tags=row["tags"],
+                score=row["score"],
+                title=row["title"]
+            )
+
+            results.append({
+                "video_id": row["video_id"],
+                "title": row["title"],
+                "score": round(float(row["score"]), 4),
+                "tags": row["tags"],
+                "reason": explanation
+            })
+
+        return results
+
+
+_recommender_instance = None
+
+
+def get_recommender() -> RecommenderSystem:
+    """Get singleton recommender instance."""
+    global _recommender_instance
+    if _recommender_instance is None:
+        _recommender_instance = RecommenderSystem()
+    return _recommender_instance
+
+
+def recommend_videos(user_tags: list[str], top_k: int = 5) -> list[dict[str, Any]]:
+    """
+    Main recommendation function for LLM agent.
+
+    Args:
+        user_tags: List of user interest keywords
+        top_k: Number of videos to recommend
+
+    Returns:
+        List of recommended videos with explanations
+    """
+    recommender = get_recommender()
+    return recommender.recommend(user_tags, top_k=top_k)

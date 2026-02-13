@@ -1,0 +1,46 @@
+# Build
+dist/
+build/
+*.egg-info/
+
+# Data & Models (can be regenerated)
+data/*.npy
+data/*.faiss
+data/video_id_map.txt
+data/train_ctr_samples.csv
+models/*.pt
+frame_level/
+video_level/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.so
+.venv/
+venv/
+ENV/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Environment
+.env
+.env.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
